@@ -51,6 +51,14 @@ def test_bundled_config_covers_cfg1_cfg4_and_voice_direction() -> None:
     assert voice_direction_text_lengths == [32, 64, 96, 128, 160, 256]
 
 
+def test_config_rejects_non_finite_cfg_scales() -> None:
+    payload = _payload()
+    payload["service"]["cfg_scales"] = [1.0, float("nan")]
+
+    with pytest.raises(ValueError, match="finite"):
+        parse_warmup_profile(payload)
+
+
 def test_config_requires_decode_graph_for_each_cfg_shape() -> None:
     payload = _payload()
     payload["stages"]["backbone_decode"]["graphs"] = [{"branch_batch_size": 2}]
