@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -146,9 +147,12 @@ def parse_warmup_profile(
     raw_cfg_scales = service.get("cfg_scales")
     if not isinstance(raw_cfg_scales, list) or not raw_cfg_scales:
         raise ValueError("service.cfg_scales must be a non-empty list")
-    cfg_scales = tuple(sorted({float(value) for value in raw_cfg_scales}))
-    if any(cfg_scale < 1.0 for cfg_scale in cfg_scales):
-        raise ValueError("warmup profiles require service.cfg_scales values >= 1")
+    cfg_scales = tuple(float(value) for value in raw_cfg_scales)
+    if any(not math.isfinite(cfg_scale) or cfg_scale < 1.0 for cfg_scale in cfg_scales):
+        raise ValueError(
+            "warmup profiles require finite service.cfg_scales values >= 1"
+        )
+    cfg_scales = tuple(sorted(set(cfg_scales)))
     expected_branch_batches = tuple(
         sorted({1 if cfg_scale == 1.0 else 2 for cfg_scale in cfg_scales})
     )
