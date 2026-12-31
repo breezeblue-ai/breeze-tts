@@ -220,6 +220,43 @@ audio = model.generate(
 
 `output_audio=True` requires `audio_tokenizer`; omitting it raises an error before sampling. Use `output_audio=False` to obtain codec tokens without a decoder. Hugging Face generation options are not all compatible with Breeze's mixed text/audio history: `no_repeat_ngram_size` and `encoder_no_repeat_ngram_size` are unsupported and must remain `0`. Repetition penalty discourages repeated audio tokens; it does not guarantee that spoken phrases never repeat.
 
+#### Optional end-of-speech control
+
+For short utterances that produce extra sounds after the final word, try this
+experimental logits processor with direct `model.generate()` and eager attention.
+Use one unpadded request per call. The attention hooks are scoped to the context
+manager, so do not run concurrent requests on the same model inside it.
+
+```python
+from breeze_infer.endpoint import Endpoint, silence_table
+
+# Cache the table once per loaded codec.
+table = silence_table(audio_tokenizer, model.config.codec_config.codebook_size)
+
+# Create a fresh processor for each request after prepare_inputs().
+endpoint = Endpoint(model, tokenizer, inputs, request["text"], table)
+with endpoint.track() as processors:
+    audio = model.generate(
+        **inputs,
+        logits_processor=processors,
+        output_audio=True,
+        audio_tokenizer=audio_tokenizer,
+        repetition_penalty=1.1,
+    )
+```
+
+After attention visits the last word and reaches sentence-final punctuation,
+two more frames are sampled normally to preserve the final vowel. Subsequent
+draws retain EOS and first-codebook entries with cosine similarity of at least
+0.55 to the encoded silence reference. Five consecutive punctuation frames and
+two consecutive silence candidates allow the processor to end generation.
+`endpoint.forced` records the number of frames kept when this happens.
+
+The attention heads and thresholds are heuristics for Breeze TTS 2. A transient
+jump to punctuation can bias sampling too early, and a semantic silence code
+can still decode to audible sound. Check expressive endings against the original.
+Inputs without a separate final punctuation token do not activate filtering.
+
 ### ⚡ Fast Inference Options
 
 Both the CLI and API use eager streaming by default and skip graph warmup. Pass `--fast-all` to enable the best configuration for every inference stage when the additional cold-start time is acceptable. Each stage can also be controlled independently:
